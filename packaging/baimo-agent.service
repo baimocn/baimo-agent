@@ -1,0 +1,15 @@
+[Unit]
+Description=Baimo Agent session service
+
+[Service]
+Type=dbus
+BusName=io.github.baimocn.Agent1
+ExecStart=%h/.local/bin/baimo-agent serve
+EnvironmentFile=-%h/.config/baimo-agent/env
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
