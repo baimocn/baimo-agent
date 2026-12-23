@@ -1,0 +1,15 @@
+[package]
+name = "baimo-overlay"
+version = "0.1.0-dev"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = ["wayland", "tokio", "winit", "multi-window", "autosize"] }
+tokio = { version = "1", features = ["net", "io-util", "time"] }
+zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+anyhow = "1"

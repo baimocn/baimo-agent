@@ -1,0 +1,8 @@
+(
+    name: "Baimo AI",
+    description: "ai 或 ai 问题 · 打开白墨助手，确认后发送",
+    query: (regex: "(?i)^ai( |$)", help: "ai ", isolate: true, priority: High),
+    bin: (path: "baimo-launcher"),
+    icon: Name("system-search-symbolic"),
+    history: false,
+)

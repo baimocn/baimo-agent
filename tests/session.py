@@ -46,7 +46,28 @@ class Mock(BaseHTTPRequestHandler):
         assert req["model"] == "mock"
         prompt = req["messages"][0]["content"]
         calls.append(prompt)
-        if prompt == "redirect":
+        if req.get("stream"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            if prompt == "cancel":
+                waiting.set()
+                self.connection.settimeout(5)
+                if self.connection.recv(1) == b"":
+                    cancelled.set()
+                return
+            for text, reason in [("白", None), ("墨", None), ("", "stop")]:
+                chunk = dict(id="test", model="mock", created=1,
+                             object="chat.completion.chunk",
+                             choices=[dict(index=0, delta=dict(content=text),
+                                           finish_reason=reason)])
+                event = ("data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n").encode()
+                for byte in event:
+                    self.wfile.write(bytes([byte]))
+                    if byte == 0xe7:
+                        time.sleep(0.03)
+            self.wfile.write(b"data: [DONE]\n\n")
+        elif prompt == "redirect":
             self.send_response(307)
             self.send_header("Location", "/blocked")
             self.end_headers()
@@ -81,5 +102,22 @@ with HTTPServer(("127.0.0.1", 0), Mock) as server:
         assert error.returncode and "private-marker" not in error.stderr
         assert run("ask", text="redirect").returncode
         assert calls == ["你好", "error", "redirect"]
+    with serve("Remote", BAIMO_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
+               BAIMO_CLOUD_GATEWAY="1", BAIMO_MODEL="mock"):
+        assert "AccessDenied" in run("stream", text="blocked").stderr
+        assert "AccessDenied" in run("ask", text="blocked").stderr
+        reply = run("stream", "--allow-remote", text="split")
+        assert reply.stdout.strip() == "白墨", reply.stderr
+        assert calls[-1] == "split" and "blocked" not in calls
+        waiting, cancelled = threading.Event(), threading.Event()
+        with subprocess.Popen([BIN, "stream", "--allow-remote"], env=env,
+                              stdin=subprocess.PIPE) as client:
+            client.stdin.write(b"cancel")
+            client.stdin.close()
+            try:
+                assert waiting.wait(3)
+            finally:
+                client.terminate()
+            assert cancelled.wait(4)
     server.shutdown()
 print("session integration OK")

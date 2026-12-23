@@ -46,6 +46,7 @@ fn endpoint(raw: &str, allow_remote: bool) -> Result<(Url, Mode)> {
 }
 
 pub struct Model {
+    pub target: String,
     pub mode: Mode,
     backend: Option<(Client<OpenAIConfig>, String)>,
 }
@@ -55,6 +56,7 @@ impl Model {
         let Some(raw) = env::var_os("BAIMO_BASE_URL") else {
             return Ok(Self {
                 mode: Mode::Disabled,
+                target: String::new(),
                 backend: None,
             });
         };
@@ -63,6 +65,12 @@ impl Model {
                 .map_err(|_| anyhow::anyhow!("invalid URL"))?,
             env::var("BAIMO_ALLOW_REMOTE").as_deref() == Ok("1"),
         )?;
+        let mode =
+            if mode == Mode::Loopback && env::var("BAIMO_CLOUD_GATEWAY").as_deref() == Ok("1") {
+                Mode::Remote
+            } else {
+                mode
+            };
         let name = env::var("BAIMO_MODEL")?;
         ensure!(!name.trim().is_empty(), "empty model name");
         let key = env::var("BAIMO_API_KEY").unwrap_or_default();
@@ -75,12 +83,55 @@ impl Model {
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(Policy::none())
-            .timeout(Duration::from_secs(40))
+            .timeout(Duration::from_secs(180))
             .build()?;
         Ok(Self {
+            target: format!("{} · {}", name, url),
             mode,
             backend: Some((Client::with_config(config).with_http_client(http), name)),
         })
+    }
+
+    pub async fn stream(
+        &self,
+        prompt: &str,
+        writer: &mut tokio::net::unix::WriteHalf<'_>,
+    ) -> Result<()> {
+        use futures_util::StreamExt;
+        use tokio::io::AsyncWriteExt;
+        let (client, name) = self
+            .backend
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("disabled"))?;
+        let msg = ChatCompletionRequestUserMessageArgs::default()
+            .content(prompt)
+            .build()?;
+        let request = CreateChatCompletionRequestArgs::default()
+            .model(name.as_str())
+            .messages([msg.into()])
+            .build()?;
+        let mut events = client.chat().create_stream(request).await?;
+        let mut total = 0usize;
+        while let Some(event) = events.next().await {
+            let Some(choice) = event?.choices.into_iter().next() else {
+                continue;
+            };
+            if let Some(text) = choice.delta.content.filter(|s| !s.is_empty()) {
+                total += text.len();
+                ensure!(total <= 1024 * 1024, "answer too large");
+                writer.write_u32(text.len() as u32).await?;
+                writer.write_all(text.as_bytes()).await?;
+            }
+            if let Some(reason) = choice.finish_reason {
+                ensure!(
+                    total > 0 && reason == async_openai::types::chat::FinishReason::Stop,
+                    "incomplete"
+                );
+                writer.write_u32(0).await?;
+                return Ok(());
+            }
+        }
+        bail!("stream interrupted")
     }
 
     pub async fn ask(&self, prompt: &str) -> Result<String> {

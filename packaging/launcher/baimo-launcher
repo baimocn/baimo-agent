@@ -1,0 +1,37 @@
+#!/usr/bin/python3 -I
+"""User plugin for pop-launcher. Keep draft text out of process arguments."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+def emit(obj):
+    print(json.dumps(obj, ensure_ascii=False), flush=True)
+
+
+draft = None
+for line in sys.stdin:
+    request = json.loads(line)
+    if request == "Exit":
+        break
+    if request == "Close":
+        draft = None
+    if isinstance(request, dict) and "Search" in request:
+        query = request["Search"]
+        prefix, _, text = query.partition(" ")
+        draft = text.strip() if prefix.lower() == "ai" else None
+        if draft is not None:
+            emit({"Append": {"id": 0, "name": "白墨助手 · Baimo AI",
+                             "description": "打开浮窗，确认后发送" if draft else "在浮窗中输入问题",
+                             "icon": {"Name": "system-search-symbolic"}}})
+        emit("Finished")
+    if request == {"Activate": 0} and draft is not None:
+        binary = Path.home() / ".local/bin/baimo-overlay"
+        child = subprocess.Popen([binary, "--stdin"], stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+        child.stdin.write(draft.encode())
+        child.stdin.close()
+        draft = None
+        emit("Close")

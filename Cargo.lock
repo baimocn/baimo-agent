@@ -181,6 +181,7 @@ dependencies = [
  "anyhow",
  "async-openai",
  "clap",
+ "futures-util",
  "reqwest",
  "tokio",
  "zbus",
