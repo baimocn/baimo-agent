@@ -1,4 +1,4 @@
-mod ipc;
+use baimo_agent::ipc;
 mod model;
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};

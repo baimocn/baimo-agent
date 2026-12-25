@@ -6,6 +6,7 @@ cargo build --locked
 cargo build --locked --manifest-path ui/Cargo.toml
 dir="$HOME/.local/share/pop-launcher/plugins/baimo"
 install -Dm755 target/debug/baimo-agent "$HOME/.local/bin/baimo-agent"
+install -Dm755 target/debug/baimo-workspace "$HOME/.local/bin/baimo-workspace"
 install -Dm755 ui/target/debug/baimo-overlay "$HOME/.local/bin/baimo-overlay"
 install -Dm755 packaging/launcher/baimo-launcher "$dir/baimo-launcher"
 install -Dm644 packaging/launcher/plugin.ron "$dir/plugin.ron"
